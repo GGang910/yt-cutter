@@ -39,6 +39,7 @@ public partial class MainWindow : Window
 
         ApplyFolder();
         AppVersionText.Text = $"현재 버전 v{Updater.Current}";
+        (_settings.DarkTheme ? DarkThemeRadio : LightThemeRadio).IsChecked = true;
         OpenAfterDlCheck.IsChecked = _settings.OpenAfterDownload;
         FormatRadios[Math.Clamp(_settings.Format, 0, FormatRadios.Length - 1)].IsChecked = true;
         CutRadios[Math.Clamp(_settings.CutMode, 0, CutRadios.Length - 1)].IsChecked = true;
@@ -204,6 +205,14 @@ public partial class MainWindow : Window
     {
         Directory.CreateDirectory(_settings.SaveFolder);
         OpenInExplorer($"\"{_settings.SaveFolder}\"");
+    }
+
+    void Theme_Checked(object sender, RoutedEventArgs e)
+    {
+        if (LightThemeRadio == null || DarkThemeRadio == null) return;
+        _settings.DarkTheme = DarkThemeRadio.IsChecked == true;
+        _settings.Save();
+        Theme.Apply(_settings.DarkTheme);
     }
 
     void OpenAfterDl_Click(object sender, RoutedEventArgs e)

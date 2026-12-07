@@ -80,6 +80,7 @@ public class AppSettings
     public int Format { get; set; }
     public int CutMode { get; set; }
     public DateTime LastYtDlpUpdate { get; set; }
+    public bool DarkTheme { get; set; }
 
     static string FilePath => Path.Combine(Tools.AppDir, "settings.json");
 
