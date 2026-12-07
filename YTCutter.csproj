@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>YTCutter</AssemblyName>
+    <RootNamespace>YTCutter</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+
+    <!-- 배포 정보: 버전은 GitHub Actions가 태그(v1.2.3)로 덮어씀 -->
+    <Version>1.0.0</Version>
+    <Product>YT Cutter</Product>
+    <Authors>GGang910</Authors>
+    <Company>GGang910</Company>
+    <Copyright>GGang910</Copyright>
+
+    <!-- 다른 PC에서도 .NET 설치 없이 실행되는 exe 하나로 -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+
+    <!-- 빌드한 PC의 폴더 경로가 exe에 남지 않게 -->
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/src</PathMap>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <None Remove="app.preview.png" />
+  </ItemGroup>
+</Project>
