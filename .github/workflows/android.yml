@@ -1,0 +1,193 @@
+name: Android
+
+# android-dev 브랜치: APK 빌드 + 에뮬레이터 테스트 (결과는 ci-test 프리릴리스에 잠깐 올림)
+# android-v1.2.3 태그: APK를 빌드해서 GitHub Releases에 올리고 오래된 릴리스 정리
+on:
+  push:
+    branches: [android-dev]
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            v="${GITHUB_REF_NAME#android-v}"
+          else
+            v="0.9.0"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "version $v"
+
+      - name: Signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "YTC_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+            echo "YTC_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "signing: release key"
+          else
+            echo "signing: beta key"
+          fi
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          set -o pipefail
+          gradle assembleRelease -PappVersion=${{ steps.ver.outputs.version }} --no-daemon --stacktrace 2>&1 | tee ../build.log
+
+      - name: Build test APK (emulator)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        working-directory: android
+        run: |
+          set -o pipefail
+          gradle assembleDebug -PappVersion=${{ steps.ver.outputs.version }} -PwithX86=true --no-daemon 2>&1 | tee -a ../build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-release
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        with:
+          name: apk-test
+          path: android/app/build/outputs/apk/debug/*.apk
+
+      - name: Report
+        if: ${{ always() && !startsWith(github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "${{ job.status }} $GITHUB_SHA $(date -u +%FT%TZ)" > build-status.txt
+          ls -la android/app/build/outputs/apk/*/ >> build-status.txt 2>&1 || true
+          files="build-status.txt build.log"
+          [ -f android/app/build/outputs/apk/release/app-release.apk ] && cp android/app/build/outputs/apk/release/app-release.apk YTCutter-test.apk && files="$files YTCutter-test.apk"
+          bash .github/scripts/ci-test-upload.sh $files
+
+  smoke:
+    needs: build
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-test
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Test video
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p ci-www out
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30 \
+            -f lavfi -i sine=frequency=440:sample_rate=44100 -t 20 \
+            -c:v libx264 -pix_fmt yuv420p -g 60 -c:a aac -shortest ci-www/test.mp4
+          ls -la ci-www
+
+      - name: Emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash android/ci/smoke.sh
+
+      - name: Report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p out
+          echo "${{ job.status }} $GITHUB_SHA $(date -u +%FT%TZ)" > out/smoke-status.txt
+          # 화면 맨 위(상태 표시줄·앱 제목 줄)는 잘라서 올림
+          for f in out/*.png; do
+            [ -f "$f" ] || continue
+            ffmpeg -hide_banner -loglevel error -y -i "$f" -vf "crop=iw:ih-240:0:240" "${f%.png}.tmp.png" && mv "${f%.png}.tmp.png" "$f"
+          done
+          rm -f out/*.xml
+          bash .github/scripts/ci-test-upload.sh out/*
+
+  release:
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/android-v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-release
+          path: apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cp apk/app-release.apk YTCutter.apk
+          pre=""
+          beta=""
+          case "$VERSION" in
+            0.*)
+              pre="--prerelease"
+              beta=$'\n> 베타 버전이에요. 정식 버전(1.0)이 나오면 한 번 지우고 다시 설치해 주세요.\n'
+              ;;
+          esac
+          cat > notes.md <<EOF
+          ## 안드로이드 앱 설치
+          1. 휴대폰에서 아래 **YTCutter.apk** 를 받아요.
+          2. 받은 파일을 열고, '출처를 알 수 없는 앱' 설치를 허용해요.
+          3. 설치가 끝나면 YT Cutter를 열어요. 처음 실행할 때 다운로드 도구를 준비하느라 1분쯤 걸려요.
+
+          안드로이드 8.0 이상에서 돌아가요. 새 버전이 나오면 앱 안에서 알려 줘요.
+          ${beta}
+          EOF
+          cat notes.md
+          gh release create "$GITHUB_REF_NAME" YTCutter.apk \
+            --title "YT Cutter Android $VERSION" --notes-file notes.md --latest=false $pre
+
+      - name: Clean up old releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/cleanup-releases.sh

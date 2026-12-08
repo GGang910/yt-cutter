@@ -31,3 +31,10 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" publish/YTCutter.exe `
             --title "YT Cutter ${{ github.ref_name }}" --generate-notes
+
+      # PC·안드로이드 각각 최신 릴리스 하나만 남기고 정리
+      - name: Clean up old releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/cleanup-releases.sh
