@@ -157,18 +157,29 @@ scroll_top
 shot 08-youtube-preview
 tap_tag fmt_2 || true
 tap_tag section || true
+# 시간 칸은 누르면 전체 선택 → 지우지 않고 바로 입력하면 바뀌어야 함
 if tap_tag sec_start; then
-  adb shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
   adb shell input text "0.10"
   adb shell input keyevent KEYCODE_ENTER
+  sleep 1
 fi
 if tap_tag sec_end; then
-  adb shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
   adb shell input text "0.20"
   adb shell input keyevent KEYCODE_ENTER
+  sleep 1
 fi
 sleep 1
 shot 09-youtube-section
+adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1
+s_txt=$(grep -oE 'text="[^"]*" resource-id="sec_start"' "$OUT/ui.xml" | sed -E 's/text="([^"]*)".*/\1/')
+e_txt=$(grep -oE 'text="[^"]*" resource-id="sec_end"' "$OUT/ui.xml" | sed -E 's/text="([^"]*)".*/\1/')
+if [ "$s_txt" = "0:10" ] && [ "$e_txt" = "0:20" ]; then
+  say "OK 구간 시간 입력 ($s_txt ~ $e_txt)"
+else
+  say "FAIL 구간 시간 입력 (시작='$s_txt' 끝='$e_txt', 기대값 0:10 ~ 0:20)"
+  FAILED=1
+fi
 tap_tag download || true
 r=$(wait_log "download done|download failed|FATAL EXCEPTION" 300 "$m")
 say "  $r"

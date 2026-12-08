@@ -7,8 +7,10 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -301,23 +303,28 @@ fun CutScreen() {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun CutStatus(st: JobState) {
     val ctx = LocalContext.current
-    if (st.running || st.status.isNotEmpty()) {
-        ProgressLine(
-            when {
-                st.running -> st.progress
-                st.result != null -> 1f
-                else -> 0f
-            },
-            Modifier.padding(top = 12.dp),
-        )
-        StatusText(st.status, st.error, Modifier.padding(top = 8.dp).testTag("cut_status"))
-    }
-    val saved = st.result
-    if (saved != null && !st.running) {
-        ResultActions(saved, Modifier.padding(top = 10.dp)) {
-            SecondaryButton("폴더", { Storage.openFolder(ctx) }, icon = Ic.Folder)
+    // 자르기를 시작하거나 끝나면 화면 밖이어도 보이게 스크롤
+    val reveal = rememberReveal(st.running, st.result, if (st.running) null else st.status)
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(reveal)) {
+        if (st.running || st.status.isNotEmpty()) {
+            ProgressLine(
+                when {
+                    st.running -> st.progress
+                    st.result != null -> 1f
+                    else -> 0f
+                },
+                Modifier.padding(top = 12.dp),
+            )
+            StatusText(st.status, st.error, Modifier.padding(top = 8.dp).testTag("cut_status"))
+        }
+        val saved = st.result
+        if (saved != null && !st.running) {
+            ResultActions(saved, Modifier.padding(top = 10.dp)) {
+                SecondaryButton("폴더", { Storage.openFolder(ctx) }, icon = Ic.Folder)
+            }
         }
     }
 }

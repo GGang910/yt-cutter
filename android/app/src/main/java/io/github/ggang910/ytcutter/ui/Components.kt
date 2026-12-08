@@ -1,6 +1,11 @@
 package io.github.ggang910.ytcutter.ui
 
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -310,7 +315,6 @@ fun Field(
 ) {
     val c = Yt.c
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -326,36 +330,55 @@ fun Field(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         decorationBox = { inner ->
-            Row(
-                Modifier
-                    .clip(shape)
-                    .background(c.surface2)
-                    .border(1.dp, if (focused) c.accent else c.line, shape)
-                    .padding(contentPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (leading != null) {
-                    Icon(leading, null, Modifier.size(18.dp), tint = c.muted)
-                    HSpace(10.dp)
-                }
-                Box(
-                    Modifier.weight(1f),
-                    contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
-                ) {
-                    if (value.isEmpty() && placeholder.isNotEmpty()) {
-                        Text(placeholder, color = c.placeholder, fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    inner()
-                }
-                trailing?.invoke()
-            }
+            FieldFrame(focused, value.isEmpty(), placeholder, leading, trailing, textAlign, fontSize, contentPadding, inner)
         },
     )
+}
+
+/** 입력칸 테두리·배경 (Field, TimeInput 같이 씀) */
+@Composable
+private fun FieldFrame(
+    focused: Boolean,
+    empty: Boolean,
+    placeholder: String,
+    leading: ImageVector?,
+    trailing: (@Composable () -> Unit)?,
+    textAlign: TextAlign,
+    fontSize: TextUnit,
+    contentPadding: PaddingValues,
+    inner: @Composable () -> Unit,
+) {
+    val c = Yt.c
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .clip(shape)
+            .background(c.surface2)
+            .border(1.dp, if (focused) c.accent else c.line, shape)
+            .padding(contentPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Icon(leading, null, Modifier.size(18.dp), tint = c.muted)
+            HSpace(10.dp)
+        }
+        Box(
+            Modifier.weight(1f),
+            contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
+        ) {
+            if (empty && placeholder.isNotEmpty()) {
+                Text(placeholder, color = c.placeholder, fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            inner()
+        }
+        trailing?.invoke()
+    }
 }
 
 /**
  * 시간 입력칸. 고치는 동안에는 입력한 글자 그대로 두고, 칸에서 나가거나 완료를 누르면 onCommit
  * (213 → 2:13 처럼 정리하는 건 onCommit 쪽에서)
+ * 칸을 누르면 글자 전체가 선택돼서 지우지 않고 바로 새 시간을 입력할 수 있음
  */
 @Composable
 fun TimeInput(
@@ -364,28 +387,66 @@ fun TimeInput(
     modifier: Modifier = Modifier,
     onEdit: ((String) -> Unit)? = null,
 ) {
-    var editing by remember { mutableStateOf<String?>(null) }
+    val c = Yt.c
     val focus = LocalFocusManager.current
-    Field(
-        value = editing ?: value,
-        onValueChange = {
-            editing = it
-            onEdit?.invoke(it)
+    var editing by remember { mutableStateOf<TextFieldValue?>(null) }
+    var focused by remember { mutableStateOf(false) }
+    // 누른 자리에 커서를 두는 처리가 포커스를 받은 직후에 오기 때문에, 한 박자 뒤에 전체 선택
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        delay(60)
+        editing?.let { editing = it.copy(selection = TextRange(0, it.text.length)) }
+    }
+    val fontSize = 15.sp
+    BasicTextField(
+        value = editing ?: TextFieldValue(value, TextRange(value.length)),
+        onValueChange = { v ->
+            val before = editing?.text ?: value
+            editing = v
+            if (v.text != before) onEdit?.invoke(v.text)
         },
-        modifier = modifier.width(92.dp),
-        textAlign = TextAlign.Center,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-        onFocus = { f ->
-            if (f) {
-                if (editing == null) editing = value
+        modifier = modifier.width(92.dp).onFocusChanged {
+            if (it.isFocused == focused) return@onFocusChanged
+            focused = it.isFocused
+            if (it.isFocused) {
+                if (editing == null) editing = TextFieldValue(value, TextRange(0, value.length))
             } else {
-                editing?.let(onCommit)
+                editing?.let { e -> onCommit(e.text) }
                 editing = null
             }
         },
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+        singleLine = true,
+        textStyle = TextStyle(color = c.text, fontSize = fontSize, textAlign = TextAlign.Center),
+        cursorBrush = SolidColor(c.text),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        decorationBox = { inner ->
+            FieldFrame(
+                focused, false, "", null, null, TextAlign.Center, fontSize,
+                PaddingValues(horizontal = 8.dp, vertical = 10.dp), inner,
+            )
+        },
     )
+}
+
+/**
+ * 작업을 시작하거나 끝냈을 때(keys가 바뀔 때) 진행 상황 칸이 화면 밖에 있으면 보이게 스크롤.
+ * 화면에 처음 들어올 때는 움직이지 않음. 쓰는 쪽에서 Modifier.bringIntoViewRequester(돌려준 값)
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberReveal(vararg keys: Any?): BringIntoViewRequester {
+    val req = remember { BringIntoViewRequester() }
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(*keys) {
+        if (first[0]) {
+            first[0] = false
+            return@LaunchedEffect
+        }
+        delay(150) // 새로 생긴 진행 막대·결과 버튼까지 그려진 다음
+        req.bringIntoView()
+    }
+    return req
 }
 
 // ───────────────────────── 진행 막대·로그 ─────────────────────────

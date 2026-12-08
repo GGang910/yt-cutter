@@ -134,8 +134,9 @@ object Jobs {
                 dir.deleteRecursively()
                 val canceled = dlCanceled || e is YoutubeDL.CanceledException || e is CancellationException
                 val msg = if (canceled) "취소했어요." else friendlyError(e)
-                if (!canceled) addLog("오류: ${e.message ?: e}")
-                Log.w(Engine.TAG, "download failed: $msg / ${e.message}")
+                val detail = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                if (!canceled) addLog("오류: $detail")
+                Log.w(Engine.TAG, "download failed: $msg / $detail")
                 download.value = JobState(status = msg, error = !canceled)
                 if (!canceled) Notifier.done("다운로드 실패", msg)
             } finally {

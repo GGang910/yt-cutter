@@ -3,7 +3,9 @@ package io.github.ggang910.ytcutter.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +56,7 @@ import kotlin.math.min
 
 private val FORMATS = listOf("최고화질", "1080p", "720p", "MP3 · 소리만", "M4A · 소리만")
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadScreen() {
     val c = Yt.c
@@ -151,31 +154,35 @@ fun DownloadScreen() {
         }
         FolderRow(Modifier.padding(top = 8.dp))
 
-        if (st.running || st.status.isNotEmpty()) {
-            ProgressLine(
-                when {
-                    st.running -> st.progress
-                    st.result != null -> 1f
-                    else -> 0f
-                },
-                Modifier.padding(top = 14.dp),
-            )
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            StatusText(st.status, st.error, Modifier.weight(1f).testTag("dl_status"))
-            if (log.isNotEmpty() || Ui.showLog) {
-                TextBtn(if (Ui.showLog) "로그 숨기기" else "로그 보기", { Ui.showLog = !Ui.showLog })
+        // 진행 상황·결과 (시작하거나 끝나면 화면 밖이어도 보이게 스크롤)
+        val reveal = rememberReveal(st.running, st.result, if (st.running) null else st.status)
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(reveal)) {
+            if (st.running || st.status.isNotEmpty()) {
+                ProgressLine(
+                    when {
+                        st.running -> st.progress
+                        st.result != null -> 1f
+                        else -> 0f
+                    },
+                    Modifier.padding(top = 14.dp),
+                )
             }
-        }
-        if (Ui.showLog) {
-            LogBox(log, Modifier.padding(top = 6.dp))
-            TextBtn("로그 복사", { copy(ctx, log.joinToString("\n")) }, Modifier.align(Alignment.End))
-        }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusText(st.status, st.error, Modifier.weight(1f).testTag("dl_status"))
+                if (log.isNotEmpty() || Ui.showLog) {
+                    TextBtn(if (Ui.showLog) "로그 숨기기" else "로그 보기", { Ui.showLog = !Ui.showLog })
+                }
+            }
+            if (Ui.showLog) {
+                LogBox(log, Modifier.padding(top = 6.dp))
+                TextBtn("로그 복사", { copy(ctx, log.joinToString("\n")) }, Modifier.align(Alignment.End))
+            }
 
-        val saved = st.result
-        if (saved != null && !st.running) {
-            ResultActions(saved, Modifier.padding(top = 12.dp)) {
-                SecondaryButton("자르기", { Ui.openInCut(saved) }, icon = Ic.Cut, modifier = Modifier.testTag("dl_to_cut"))
+            val saved = st.result
+            if (saved != null && !st.running) {
+                ResultActions(saved, Modifier.padding(top = 12.dp)) {
+                    SecondaryButton("자르기", { Ui.openInCut(saved) }, icon = Ic.Cut, modifier = Modifier.testTag("dl_to_cut"))
+                }
             }
         }
     }
